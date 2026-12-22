@@ -1,0 +1,37 @@
+name: Regression tests
+on:
+  push:
+    branches: [test-read-all-pagination-links]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=687a7aa87a9eeac5f091ada66b55dbb4db8d28d0 -- github/github.go
+          if go test -run '^TestResponse_multipleLinkHeaders$' ./github > /tmp/before.log 2>&1; then echo "Already passes on upstream"; exit 1; fi
+          tail -55 /tmp/before.log
+          grep -F -- 'got prev, next, last = 1, 0, 0' /tmp/before.log
+          git restore --source=HEAD -- github/github.go
+      - name: Test the change
+        run: |
+          go test -run '^TestResponse_multipleLinkHeaders$' ./github
+      - name: Verify project
+        run: |
+          git diff --check 687a7aa87a9eeac5f091ada66b55dbb4db8d28d0 HEAD -- github/github.go github/github_test.go
+          gofmt -d github/github.go github/github_test.go
+          test -z "$(gofmt -l github/github.go github/github_test.go)"
+          go test -race -count=50 -run '^TestResponse_' ./github
+          go test ./...
+          go vet ./...
